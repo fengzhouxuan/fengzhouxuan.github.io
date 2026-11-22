@@ -3,6 +3,7 @@ import { SOURCES, episodeNumber, sameEpisodeName, plainText, validVideoId, video
 // Reviewed against the two catalog entries and the media that plays in ArtPlayer.
 const hongguoPlaybackMatches = new Map([
   ['7709114780467858456', { id: 'modu', videoId: '93203', title: '谁让这个文盲修仙的第七季', kind: 'compilation' }],
+  ['7704532495357725721', { id: 'modu', videoId: '92854', title: '持械入宋：第十一季', kind: 'compilation' }],
 ]);
 
 export function screenPresentation(width, height, mode = 'auto') {
