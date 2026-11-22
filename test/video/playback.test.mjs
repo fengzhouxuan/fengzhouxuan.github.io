@@ -2,6 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { episodeNumber } from '../../source/video/core.js';
 import { matchingEpisode, matchingLine, resolvePlaybackSelection, createPlaybackFallback, createVariantDiscovery, createPlaybackIntent, resumePosition, screenPresentation, playbackSummary, createPlaybackMonitor } from '../../source/video/playback.js';
+test('Hongguo detail resolves the reviewed playable edition by provider ID', async () => {
+  const card = { id: '7709114780467858456', source: 'hongguo', title: '谁让这个文盲修仙的第七季' };
+  const compiled = { id: '93203', source: 'modu', uid: 'modu:93203', title: card.title, category: '漫剧',
+    lines: [{ name: '魔都', episodes: [{ name: '全集', url: 'https://cdn.example/full.m3u8' }] }] };
+  for (const [item, accepted] of [[compiled, true], [{ ...compiled, title: '谁让这个文盲修仙的第六季' }, false],
+    [{ ...compiled, lines: [{ name: '魔都', episodes: [{ name: '预告', url: 'https://cdn.example/preview.mp4' }] }] }, false]]) {
+    const calls = [];
+    const group = { ...card, variants: [card] };
+    const discovery = createVariantDiscovery({ request: async (source, options) => { calls.push([source, options.id]); return { videos: [item] }; } });
+    await discovery.open(group);
+    assert.deepEqual(calls, [['modu', '93203']]);
+    assert.deepEqual(group.variants, accepted ? [card, compiled] : [card]);
+  }
+  const unreviewed = createVariantDiscovery({ request: async () => assert.fail('Unreviewed IDs must not search automatically') });
+  await unreviewed.open({ ...card, id: '7706404415887903806', variants: [card] });
+  assert.equal(unreviewed.state.total, 0);
+});
 
 const episode = (name, url) => ({ name, url });
 const film = (source = 'liangzi', changes = {}) => ({ uid: source + ':12', source, id: '12', title: '测试剧', year: '2026', category: '国产剧', lines: [{ name: '线路一', episodes: [episode('第01集', 'https://example.com/' + source + '-1.mp4'), episode('第02集', 'https://example.com/' + source + '-2.mp4')] }], ...changes });

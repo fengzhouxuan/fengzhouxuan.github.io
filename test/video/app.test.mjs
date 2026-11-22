@@ -516,7 +516,7 @@ test('source status refresh preserves expanded cards, focus and scroll while upd
   const grid = node('div'); grid.scrollTop = 125;
   const sources = [{ id: 'liangzi', name: '量子资源' }, { id: 'auete', name: 'Auete', search: false }, { id: 'zip0', name: 'ZIP0', browseTypes: [] }];
   const health = new Map(); const profiles = new Map();
-  const harness = appHarness(source, { ...core, SOURCES: sources, $: () => grid, el: node, state: { health },
+  const harness = appHarness(source, { ...core, catalogSources: sources, $: () => grid, el: node, state: { health },
     sourceHealth: { profile: (id, operation) => profiles.get(id + ':' + operation) || {} }, sourceSearchNotice: () => '搜索要求验证' });
   const start = source.indexOf('function renderSources('); const end = source.indexOf('\nasync function request(', start);
   assert.ok(start >= 0 && end > start); harness.run(source.slice(start, end)); harness.run('renderSources()');

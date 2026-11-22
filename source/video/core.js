@@ -83,6 +83,7 @@ export const SOURCES = [
     allowedTypeIds: [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     allowedPlayFrom: { xiguam3u8: '西瓜直链' },
     browseTypes: [13, 46], browseTypeMap: { 29: null, 46: 36, 52: null } },
+  { id: 'hongguo', name: '红果官网', site: 'https://hongguoduanju.com', search: false, searchNotice: '红果官网目前仅支持分类浏览', browseTypes: [46, 52, 53] },
 ];
 
 const ZIP_SOURCE_ALIASES = { ruyi: 'ruyi', ffzy: 'feifan', lzi: 'liangzi', lzzy: 'liangzi', zy360: '360zy', jisu: 'jszy', mdzy: 'modu', bfzy: 'baofeng' };
@@ -130,9 +131,21 @@ export function contentNotice(item, episodeName = '') {
 
 export function validVideoId(source, id) {
   if (!SOURCES.some(item => item.id === source)) return false;
+  if (source === 'hongguo') return typeof id === 'string' && /^[0-9]{19}$/.test(id);
   if (source === 'auete') return /^(?:Movie|Tv|Dm|Zy)\/[A-Za-z0-9_-]{1,30}\/[A-Za-z0-9_-]{1,180}$/.test(String(id));
   if (source === 'zip0') return /^[a-z0-9_-]{1,30}:\d{1,12}$/.test(String(id));
   return /^\d{1,12}$/.test(String(id));
+}
+
+export function validEpisodeRef(source, ref) {
+  if (typeof ref !== 'string') return false;
+  return ['auete', 'pianku'].includes(source) && /^\d{1,4}-\d{1,4}$/.test(ref);
+}
+
+export function hongguoPage(id) {
+  if (!validVideoId('hongguo', id)) return '';
+  const site = SOURCES.find(source => source.id === 'hongguo').site;
+  return site + '/detail?series_id=' + id;
 }
 
 export function allowedVideoId(source, id) {
@@ -144,6 +157,7 @@ export function allowedVideoId(source, id) {
 
 export function supportsSource(source, route) {
   if (route.view === 'search') return source.search !== false;
+  if (route.type === 53) return source.id === 'hongguo';
   return source.browseTypeMap?.[route.type] !== null && (!source.browseTypes || source.browseTypes.includes(route.type));
 }
 
@@ -158,7 +172,7 @@ export const CATEGORIES = [
   { id: 'movie', name: '电影', types: [[11, '剧情'], [6, '动作'], [7, '喜剧'], [8, '爱情'], [9, '科幻'], [10, '恐怖'], [12, '战争'], [20, '纪录片']] },
   { id: 'anime', name: '动漫', types: [[29, '国产动漫'], [30, '日韩动漫'], [31, '欧美动漫'], [32, '港台动漫'], [33, '海外动漫']] },
   { id: 'variety', name: '综艺', types: [[25, '大陆综艺'], [26, '港台综艺'], [27, '日韩综艺'], [28, '欧美综艺']] },
-  { id: 'short', name: '短剧', types: [[46, '短剧'], [52, 'AI漫剧']] },
+  { id: 'short', name: '短剧', types: [[46, '短剧'], [52, 'AI漫剧'], [53, 'AI剧']] },
 ];
 const FILTER_AREAS = { mainland: /大陆|内地|中国$/, hk: /香港|台湾|港台/, japan: /日本/, korea: /韩国/, west: /美国|英国|加拿大|法国|德国|欧美/ };
 
@@ -177,6 +191,7 @@ export function parseRoute(hash) {
   if (path === 'detail' || path === 'watch') {
     const source = params.get('source'); const id = params.get('id');
     if (!validVideoId(source, id || '')) return { view: 'home' };
+    if (source === 'hongguo') return { view: 'detail', source, id, episode: null };
     const episode = Number(params.get('episode'));
     const route = { view: path, source, id, episode: Number.isInteger(episode) && episode > 0 && episode <= 10000 ? episode - 1 : null };
     const name = plainText(params.get('name'));
@@ -368,14 +383,14 @@ export function parseLines(from, urls) {
 
 export function normalizeVideo(raw, source) {
   if (!raw || !SOURCES.some(item => item.id === source)) return null;
-  const id = String(raw.vod_id ?? '');
+  const id = source === 'hongguo' ? raw.vod_id : String(raw.vod_id ?? '');
   const title = plainText(raw.vod_name);
   const category = plainText(raw.type_name);
   if (!allowedVideoId(source, id) || !title || /伦理|色情|福利|写真|里番|成人|解说|预告/.test(category + title)) return null;
   const upstream = id.split(':')[0];
   const origin = source === 'zip0' ? ZIP_SOURCE_ALIASES[upstream] || upstream : source;
-  const lines = Array.isArray(raw.vod_lines) && ['auete', 'pianku'].includes(source) ? raw.vod_lines.map(line => ({
-    name: plainText(line.name), episodes: (Array.isArray(line.episodes) ? line.episodes : []).filter(item => /^\d{1,4}-\d{1,4}$/.test(item.ref || '')).map(item => ({ name: plainText(item.name), ref: item.ref })),
+  const lines = source === 'hongguo' ? [] : Array.isArray(raw.vod_lines) && ['auete', 'pianku'].includes(source) ? raw.vod_lines.map(line => ({
+    name: plainText(line.name), episodes: (Array.isArray(line.episodes) ? line.episodes : []).filter(item => validEpisodeRef(source, item?.ref)).map(item => ({ name: plainText(item.name), ref: item.ref })),
   })).filter(line => line.episodes.length) : parseLines(raw.vod_play_from, raw.vod_play_url);
   const remarks = plainText(raw.vod_remarks); const description = plainText(raw.vod_content);
   return {
@@ -469,7 +484,7 @@ export async function requestVideos(source, { query = '', id = '', page = 1, mod
 
 export async function requestEpisode(source, id, ref, name, { base = '', signal, fetchImpl = fetch } = {}) {
   const label = plainText(name);
-  if (!validVideoId(source, id) || !['auete', 'pianku'].includes(source) || !/^\d{1,4}-\d{1,4}$/.test(ref || '') || !label || label.length > 120) throw new Error('剧集参数不正确');
+  if (!validVideoId(source, id) || !validEpisodeRef(source, ref) || !label || label.length > 120) throw new Error('剧集参数不正确');
   const params = new URLSearchParams({ source, id, ref, name: label });
   const response = await fetchQuery(`${base.replace(/\/$/, '')}/api/play?${params}`, signal, fetchImpl, 25000);
   let data;

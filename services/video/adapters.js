@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { SOURCES, CATEGORIES, validVideoId, allowedVideoId, safeURL, plainText } from './core.js';
+import { buildHongguoRequest } from './hongguo.js';
 
 const piankuTypes = { 6: 21, 7: 22, 8: 23, 9: 24, 10: 25, 11: 26, 12: 27, 20: 35, 13: 38, 16: 40 };
 const aueteTypes = { 6: 'Movie/dzp', 7: 'Movie/xjp', 8: 'Movie/aqp', 9: 'Movie/khp', 10: 'Movie/kbp', 11: 'Movie/jqp', 12: 'Movie/zzp', 13: 'Tv/neidi', 14: 'Tv/tvbgj', 15: 'Tv/hanju', 16: 'Tv/oumei', 21: 'Tv/taiju', 22: 'Tv/riju', 23: 'Tv/waiju', 24: 'Tv/yataiju', 25: 'Zy/guozong', 27: 'Zy/hanzong', 28: 'Zy/meizong', 29: 'Dm/guoman', 30: 'Dm/riman', 31: 'Dm/meiman' };
@@ -41,6 +42,7 @@ export function buildAdapterRequest(params) {
   if (!Number.isInteger(page) || page < 1 || page > 20) throw new Error('页码不正确');
   if (id) {
     if (!allowedVideoId(source.id, id)) throw new Error('影片编号不正确');
+    if (source.id === 'hongguo') return buildHongguoRequest(id);
     if (source.id === 'pianku') return { source: source.id, id, url: new URL('/voddetail/' + id + '.html', source.site) };
     if (source.id === 'auete') return { source: source.id, id, url: new URL('/' + id + '/', source.site) };
     const [upstream, number] = id.split(':');
@@ -50,9 +52,11 @@ export function buildAdapterRequest(params) {
     const category = CATEGORIES.find(item => item.id === params.get('category'));
     const type = Number(params.get('type') || category?.types[0][0]);
     if (!category?.types.some(item => item[0] === type) || !source.browseTypes.includes(type)) throw new Error('这个来源不支持当前细分类别，可使用其他来源');
+    if (source.id === 'hongguo') return buildHongguoRequest('', page, type);
     const path = source.id === 'pianku' ? '/vodtype/' + piankuTypes[type] + (page === 1 ? '' : '-' + page) + '.html' : '/' + aueteTypes[type] + '/index' + (page === 1 ? '' : page) + '.html';
     return { source: source.id, page, category: category.types.find(item => item[0] === type)[1], url: new URL(path, source.site) };
   }
+  if (source.id === 'hongguo') throw new Error(source.searchNotice);
   if (!query || query.length > (source.id === 'zip0' ? 60 : 80)) throw new Error('片名长度不正确');
   if (source.search === false) throw new Error('Auete 搜索要求验证，请从分类浏览进入');
   const path = source.id === 'zip0' ? '/api/videos/search?' + new URLSearchParams({ query, page: String(page), limit: '20' }) : '/vodsearch/-------------.html?' + new URLSearchParams({ wd: query, page: String(page) });

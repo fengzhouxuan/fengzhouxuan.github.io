@@ -14,6 +14,7 @@ import { favoriteStorageKey } from './favorites.js';
 
 const $ = id => document.getElementById(id);
 const config = window.VIDEO_CONFIG || {};
+const catalogSources = SOURCES.filter(source => source.id !== 'hongguo' || config.hongguoEnabled === true);
 const sourceName = id => SOURCES.find(item => item.id === id)?.name || id;
 let storage;
 try { storage = window.localStorage; } catch { storage = null; }
@@ -132,7 +133,7 @@ function renderSavedRecords() {
   else if (state.route.view === 'library') renderLibrary();
   else if (['browse', 'search'].includes(state.route.view)) renderCatalog();
   else if (state.route.view === 'detail' && state.current) {
-    const progress = progressFor(state.current);
+    const progress = progressFor(detailPlayback(state.current) || state.current);
     $('detail-play').textContent = progress ? '▶ 继续观看' : '▶ 开始观看';
     $('detail-progress').textContent = progress ? '上次看到 ' + (progress.playbackLabel || progress.episode) + ' · ' + minuteLabel(progress.position) : '';
   }
@@ -466,7 +467,7 @@ function renderHome() {
 function renderSources() {
   const grid = $('source-info');
   const existing = new Map([...grid.children].map(item => [item.dataset.source, item]));
-  const cards = SOURCES.map(source => {
+  const cards = catalogSources.map(source => {
     let item = existing.get(source.id);
     if (!item) {
       item = el('details', 'source-health-card'); item.dataset.source = source.id;
@@ -482,7 +483,8 @@ function renderSources() {
     const marker = item.querySelector('.source-health-marker'); marker.textContent = notice.label;
     marker.classList.toggle('content-marker', notice.label !== '推广情况未核验'); marker.title = notice.text;
     const body = item.querySelector('.source-health-detail');
-    body.replaceChildren(el('small', '', source.search === false ? '分类浏览与播放 · ' + sourceSearchNotice(source) : source.browseTypes?.length === 0 ? '搜索与播放 · 聚合结果按上游去重' : '搜索、支持的分类与播放'), el('small', '', status));
+    const capability = source.id === 'hongguo' ? '分类与详情 · 详情页列出已核实的站内播放来源' : source.search === false ? '分类浏览与播放 · ' + sourceSearchNotice(source) : source.browseTypes?.length === 0 ? '搜索与播放 · 聚合结果按上游去重' : '搜索、支持的分类与播放';
+    body.replaceChildren(el('small', '', capability), el('small', '', status));
     for (const [operation, label] of [['search', '搜索'], ['browse', '分类']]) {
       const value = sourceHealth.profile(source.id, operation);
       if (!value.observed) continue;
@@ -518,7 +520,7 @@ async function request(source, options = {}) {
 
 async function homeRequest(options) {
   const route = options.mode === 'browse' ? { view: 'browse', type: options.type ?? CATEGORIES.find(cat => cat.id === options.category).types[0][0] } : { view: 'search' };
-  const sources = sourceHealth.order(SOURCES.filter(item => supportsSource(item, route)).map(source => source.id), route.view, { retry: options.retrySources });
+  const sources = sourceHealth.order(catalogSources.filter(item => supportsSource(item, route)).map(source => source.id), route.view, { retry: options.retrySources });
   return requestHomeSources(sources, options, request);
 }
 
@@ -587,7 +589,7 @@ function renderTypes(category) {
   if (group.hidden) { if (focused) $('filter-toggle').focus({ preventScroll: true }); return; }
   group.dataset.category = category.id;
   const existing = new Map([...group.children].map(option => [option.dataset.type, option]));
-  const options = category.types.map(([id, name]) => {
+  const options = category.types.filter(([id]) => id !== 53 || config.hongguoEnabled === true).map(([id, name]) => {
     let option = existing.get(String(id));
     if (!option) option = button('', '', () => navigate('#browse?category=' + group.dataset.category + '&type=' + option.dataset.type));
     option.dataset.type = String(id); option.textContent = name;
@@ -615,9 +617,9 @@ function renderCatalog() {
     input.parentElement.classList.toggle('unavailable-source', input.disabled);
     input.parentElement.title = input.disabled ? (source.search === false && route.view === 'search' ? sourceSearchNotice(source) + '，可从分类浏览进入' : source.search === false ? '不支持当前细分类别，可选择其他分类或来源' : '不支持当前细分类别，可在搜索中使用') : '';
   });
-  $('library-title').textContent = route.view === 'search' ? '“' + route.query + '”的搜索结果' : route.category === 'short' && route.type === 52 ? 'AI漫剧' : cat.name;
+  $('library-title').textContent = route.view === 'search' ? '“' + route.query + '”的搜索结果' : route.category === 'short' ? cat.types.find(([id]) => id === route.type)[1] : cat.name;
   $('category-note').hidden = route.view !== 'browse' || route.category !== 'short';
-  $('category-note').textContent = route.type === 52 ? '按支持此分类的来源浏览 AI 漫剧，作品归类以来源标注为准。' : '按来源短剧目录浏览，也可以切换到 AI 漫剧。';
+  $('category-note').textContent = route.type === 53 ? '浏览红果官网的 AI 剧目录。' : route.type === 52 ? '浏览漫剧及 AI 漫剧，作品归类以来源标注为准。' : '按来源短剧目录浏览。';
   $('catalog-eyebrow').textContent = route.view === 'search' ? 'FIND YOUR NEXT STORY' : 'EXPLORE THE SHELF';
   renderTypes(cat);
   renderFilters();
@@ -802,8 +804,8 @@ function currentEpisode() {
 }
 
 function renderVariants() {
+  const variants = (state.group?.variants || []).filter(variant => variant.source !== 'hongguo');
   for (const id of ['detail-variants', 'variant-buttons']) {
-    const variants = state.group?.variants || [];
     const buttons = new Map([...$(id).children].map(value => [value.dataset.uid, value]));
     const retained = new Set();
     for (const variant of variants) {
@@ -817,7 +819,7 @@ function renderVariants() {
     }
     for (const b of [...$(id).children]) if (!retained.has(b)) { if (document.activeElement === b) [...retained].find(value => value.dataset.uid === state.current?.uid)?.focus({ preventScroll: true }); b.remove(); }
   }
-  $('change-source').disabled = !(state.group?.variants.some(item => item.uid !== state.current?.uid));
+  $('change-source').disabled = !variants.some(item => item.uid !== state.current?.uid);
 }
 
 function renderContentNotice(id, item, episodeName = '') {
@@ -825,6 +827,28 @@ function renderContentNotice(id, item, episodeName = '') {
   const node = $(id); node.textContent = notice.label + '：' + notice.text;
   node.classList.toggle('has-promotion', notice.label !== '推广情况未核验');
   node.hidden = false;
+}
+
+function detailPlayback(item) {
+  if (item?.lines?.length) return item;
+  if (item?.source === 'hongguo') return state.group?.variants.find(variant => variant.lines?.length);
+  return null;
+}
+
+function renderDetailPlayback(item) {
+  const playable = detailPlayback(item);
+  const progress = progressFor(playable || item);
+  $('detail-play').textContent = progress ? '▶ 继续观看' : '▶ 开始观看';
+  $('detail-play').disabled = state.detailLoading || !playable;
+  $('detail-progress').textContent = progress ? '上次看到 ' + (progress.playbackLabel || progress.episode) + ' · ' + minuteLabel(progress.position) : '';
+  const episodes = playable?.lines?.[0]?.episodes || [];
+  const summary = playbackSummary(playable);
+  let unavailable = '这条来源暂无可直接播放的剧集，请试试其他来源。';
+  if (item.source === 'hongguo') unavailable = state.discovering ? '正在核对同剧正片…' : '本站暂无已核实的正片线路。';
+  $('detail-status').textContent = state.detailLoading ? '正在获取影片信息…' : episodes.length ? summary.label + ' · ' + sourceName(playable.source) : unavailable;
+  $('detail-entry-note').textContent = summary.note; $('detail-entry-note').hidden = !summary.note;
+  $('detail-episodes').replaceChildren(...episodes.slice(0, 12).map((episode, index) => button(summary.names[index], '', () => navigate(filmRoute('watch', playable, index)))));
+  if (episodes.length > 12) $('detail-episodes').append(button('全部 ' + episodes.length + ' 集 →', 'all-episodes', () => navigate(filmRoute('watch', playable))));
 }
 
 function renderDetail() {
@@ -854,17 +878,8 @@ function renderDetail() {
   } else $('detail-actors').textContent = item.actors || '暂无主演信息';
   $('detail-director').textContent = item.director || '暂无导演信息';
   $('detail-description').textContent = item.description || '这个来源暂时没有提供简介。';
-  const progress = progressFor(item);
-  $('detail-play').textContent = progress ? '▶ 继续观看' : '▶ 开始观看';
-  $('detail-play').disabled = state.detailLoading || !item.lines?.length;
-  $('detail-progress').textContent = progress ? '上次看到 ' + (progress.playbackLabel || progress.episode) + ' · ' + minuteLabel(progress.position) : '';
   $('detail-back').href = state.lastList;
-  const episodes = item.lines?.[0]?.episodes || [];
-  const summary = playbackSummary(item);
-  $('detail-status').textContent = state.detailLoading ? '正在获取影片信息…' : episodes.length ? summary.label + ' · ' + sourceName(item.source) : '这条来源暂无可直接播放的剧集，请试试其他来源。';
-  $('detail-entry-note').textContent = summary.note; $('detail-entry-note').hidden = !summary.note;
-  $('detail-episodes').replaceChildren(...episodes.slice(0, 12).map((episode, index) => button(summary.names[index], '', () => navigate(filmRoute('watch', item, index)))));
-  if (episodes.length > 12) $('detail-episodes').append(button('全部 ' + episodes.length + ' 集 →', 'all-episodes', () => navigate(filmRoute('watch', item))));
+  renderDetailPlayback(item);
   updateFavoriteButtons(); renderVariants();
 }
 
@@ -1443,6 +1458,12 @@ function renderVariantDiscovery() {
   state.discovering = loading;
   const currentOrigin = group.variants.findIndex(item => item.origin === state.current.origin);
   if (currentOrigin >= 0 && !group.variants.some(item => item.uid === state.current.uid)) group.variants[currentOrigin] = state.current;
+  if (state.current.source === 'hongguo') {
+    $('variant-status').textContent = failed.length ? '同剧线路查询失败，可刷新详情重试。' : '';
+    renderVariants();
+    if (state.route.view === 'detail') renderDetailPlayback(state.current);
+    return;
+  }
   $('variant-status').textContent = loading ? '已找到 ' + group.variants.length + ' 个来源 · 继续查询 ' + completed + ' / ' + total + '，已显示的来源可以先用。' : failed.length ? '部分来源查询失败，已保留可用的目录结果。' : '共找到 ' + group.variants.length + ' 个来源；实际可播状态以起播为准。';
   renderVariants();
   if (state.autoPending?.epoch === playbackFallback.state.epoch && automaticPlaybackAllowed() && (playbackFallback.available(state.current, group.variants) || !loading)) {
@@ -1485,7 +1506,7 @@ async function prepareVideo(route) {
     state.current = current; state.detailLoading = false;
     updateTrackedFavorite(current);
     if (state.favoritesDirty && !state.watchlist.loading) { save('video-favorites', state.favorites); state.favoritesDirty = false; }
-    const variants = groupVideos([current, ...allKnownVideos().filter(item => videoKey(item) === videoKey(current))])[0].variants;
+    const variants = current.source === 'hongguo' ? [current] : groupVideos([current, ...allKnownVideos().filter(item => item.source !== 'hongguo' && videoKey(item) === videoKey(current))])[0].variants;
     state.group = { ...current, variants };
     renderDetail(); variantDiscovery.open(state.group);
     if (route.view === 'watch') {
@@ -1730,7 +1751,8 @@ $('hero-favorite').addEventListener('click', () => {
   const item = heroVideo(); if (item) toggleFavorite(item);
 });
 $('detail-play').addEventListener('click', () => {
-  if (state.current) navigate(filmRoute('watch', state.current));
+  const playable = detailPlayback(state.current);
+  if (playable) navigate(filmRoute('watch', playable));
 });
 $('detail-favorite').addEventListener('click', () => toggleFavorite(state.current));
 $('favorite-current').addEventListener('click', () => toggleFavorite(state.current));
@@ -1902,7 +1924,7 @@ $('service-retry').addEventListener('click', async () => {
 document.addEventListener('keydown', handlePanelEscape);
 $('account-panel').addEventListener('focusout', handleAccountFocusOut);
 document.addEventListener('click', event => { if ($('account-panel').open && !$('account-panel').contains(event.target)) $('account-panel').open = false; });
-sourcePicks.replaceChildren(...SOURCES.map(source => {
+sourcePicks.replaceChildren(...catalogSources.map(source => {
   const label = el('label'); const input = document.createElement('input');
   input.type = 'checkbox'; input.value = source.id; input.checked = true;
   const notice = contentNotice({ source: source.id });

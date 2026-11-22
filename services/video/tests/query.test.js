@@ -191,8 +191,9 @@ test('additional public sources keep exact categories, closed searches and the b
     const before = calls.length; assert.equal((await query(request('/api/vod?' + new URLSearchParams({ source, q: '凡人' })))).status, 400); assert.equal(calls.length, before);
     for (const scope of categories) {
       const before = calls.length; const response = await query(request('/api/vod?' + new URLSearchParams({ source, mode: 'browse', ...scope })));
-      assert.equal(response.status, scope.type === 52 ? 400 : 200); assert.equal(calls.length, before + (scope.type === 52 ? 0 : 1));
-      if (scope.type !== 52) assert.equal(calls.at(-1).searchParams.get('t'), String(item.browseTypeMap[scope.type] ?? scope.type));
+      const supported = ![52, 53].includes(scope.type);
+      assert.equal(response.status, supported ? 200 : 400); assert.equal(calls.length, before + (supported ? 1 : 0));
+      if (supported) assert.equal(calls.at(-1).searchParams.get('t'), String(item.browseTypeMap[scope.type] ?? scope.type));
     }
   }
   const source = SOURCES.find(item => item.id === 'dazhong'); assert.deepEqual(source.browseTypes, []);

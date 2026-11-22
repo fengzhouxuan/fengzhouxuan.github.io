@@ -1,5 +1,6 @@
-import { SOURCES, CATEGORIES, supportsSource, plainText, sameEpisodeName } from './core.js';
+import { SOURCES, CATEGORIES, supportsSource, plainText, sameEpisodeName, validEpisodeRef } from './core.js';
 import { buildAdapterRequest, parsePianku, parseAuete, parseZipSearch, parseZipDetail, buildEpisodePage, parseEpisodeURL } from './adapters.js';
+import { parseHongguoCatalog, parseHongguoDetail } from './hongguo.js';
 
 export function buildUpstream(params) {
   const source = SOURCES.find(item => item.id === params.get('source'));
@@ -50,6 +51,7 @@ export function createVideoQuery({ fetchImpl = fetch, upstreamTimeout = 10000 } 
       const html = await readUpstream(request.url);
       if (request.source === 'pianku') return parsePianku(html, request);
       if (request.source === 'auete') return parseAuete(html, request);
+      if (request.source === 'hongguo') return request.id ? parseHongguoDetail(html, request.id) : parseHongguoCatalog(html, request);
       return request.id ? parseZipDetail(html, request.id) : parseZipSearch(JSON.parse(html));
     });
   }
@@ -74,7 +76,7 @@ export function createVideoQuery({ fetchImpl = fetch, upstreamTimeout = 10000 } 
           adapter = buildAdapterRequest(params);
           ref = params.get('ref'); name = plainText(params.get('name'));
           if (!ref && params.has('episode')) throw new Error('播放页面已更新，请刷新页面后重试');
-          if (!/^\d{1,4}-\d{1,4}$/.test(ref || '') || !name || name.length > 120) throw new Error('剧集参数不正确');
+          if (!validEpisodeRef(adapter.source, ref) || !name || name.length > 120) throw new Error('剧集参数不正确');
         } catch (error) { return send(400, { error: error.message }); }
         try {
           const detail = await readAdapter(adapter);
