@@ -15,15 +15,54 @@ test('Hongguo detail resolves the reviewed playable edition by provider ID', asy
       [{ ...compiled, lines: [{ name: '魔都', episodes: [{ name: '预告', url: 'https://cdn.example/preview.mp4' }] }] }, false]]) {
       const calls = [];
       const group = { ...card, variants: [card] };
-      const discovery = createVariantDiscovery({ request: async (source, options) => { calls.push([source, options.id]); return { videos: [item] }; } });
+      const discovery = createVariantDiscovery({ sources: [{ id: 'modu' }], request: async (source, options) => { calls.push([source, options.id]); return { videos: [item] }; } });
       await discovery.open(group);
       assert.deepEqual(calls, [['modu', providerId]]);
-      assert.deepEqual(group.variants, accepted ? [card, compiled] : [card]);
+      assert.deepEqual(group.variants, accepted ? [compiled, card] : [card]);
     }
   }
-  const unreviewed = createVariantDiscovery({ request: async () => assert.fail('Unreviewed IDs must not search automatically') });
-  await unreviewed.open({ id: '7706404415887903806', source: 'hongguo', title: '嫌疑人的秘密2藏金生死线', variants: [] });
-  assert.equal(unreviewed.state.total, 0);
+});
+
+test('Hongguo automatically matches an unreviewed season, opens source details and stops queuing after a match', async () => {
+  const title = '持械入宋：第十季';
+  const group = { source: 'hongguo', id: '7697209269287914521', title, year: '2026', variants: [] };
+  const summary = { source: 'wujin', id: '176080', uid: 'wujin:176080', title: '持械入宋:第十季', category: '漫剧', year: '2026', lines: [] };
+  const detail = { ...summary, lines: [{ name: '无尽', episodes: [{ name: '全集', url: 'https://cdn.example/full.m3u8' }] }] };
+  const calls = [];
+  const sources = ['baofeng', 'wujin', 'modu'].map(id => ({ id, api: 'https://catalog.example/' + id, browseTypes: [46] }));
+  const discovery = createVariantDiscovery({ sources, concurrency: 1, request: async (source, options) => {
+    calls.push([source, options.query || options.id]);
+    if (source === 'modu') return { videos: [
+      { ...summary, source, title: '持械入宋：第十一季' },
+      { ...summary, source, remarks: '试看' },
+      { ...summary, source, year: '2025' },
+      { ...summary, source, category: '电影' },
+    ] };
+    if (source === 'wujin') return { videos: [options.id ? detail : summary] };
+    assert.fail('No further sources should be queued');
+  } });
+  await discovery.open(group);
+  assert.deepEqual(calls, [['modu', title], ['wujin', title], ['wujin', '176080']]);
+  assert.deepEqual(group.variants, [detail]);
+  assert.equal(discovery.state.loading, false);
+});
+
+test('Hongguo skips ambiguous search results and rejects previews after opening source details', async () => {
+  const title = '同名短剧';
+  const group = { source: 'hongguo', id: '7706404415887903806', title, variants: [] };
+  const sources = ['modu', 'wujin'].map(id => ({ id, api: 'https://catalog.example/' + id, browseTypes: [52] }));
+  const calls = [];
+  const discovery = createVariantDiscovery({ sources, concurrency: 1, request: async (source, options) => {
+    calls.push([source, options.query || options.id]);
+    const summary = { source, id: '10', title, category: '短剧' };
+    if (source === 'modu') return { videos: [summary, { ...summary, id: '11' }] };
+    if (options.id) return { videos: [{ ...summary, lines: [{ name: '无尽', episodes: [{ name: '第1集试看', url: 'https://cdn.example/play.mp4' }] }] }] };
+    return { videos: [summary] };
+  } });
+  await discovery.open(group);
+  assert.deepEqual(calls, [['modu', title], ['wujin', title], ['wujin', '10']]);
+  assert.deepEqual(group.variants, []);
+  assert.equal(discovery.state.loading, false);
 });
 
 const episode = (name, url) => ({ name, url });

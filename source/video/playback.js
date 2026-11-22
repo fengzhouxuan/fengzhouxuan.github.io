@@ -1,10 +1,34 @@
-import { SOURCES, episodeNumber, sameEpisodeName, plainText, validVideoId, videoKey, groupVideos } from './core.js';
+import { SOURCES, episodeNumber, sameEpisodeName, plainText, validVideoId, videoKey, groupVideos, premiereYear, supportsSource } from './core.js';
 
 // Reviewed against the two catalog entries and the media that plays in ArtPlayer.
 const hongguoPlaybackMatches = new Map([
   ['7709114780467858456', { id: 'modu', videoId: '93203', title: '谁让这个文盲修仙的第七季', kind: 'compilation' }],
   ['7704532495357725721', { id: 'modu', videoId: '92854', title: '持械入宋：第十一季', kind: 'compilation' }],
 ]);
+const shortSourcePriority = ['modu', 'wujin', 'baofeng', 'liangzi'];
+const clipLabel = /预告|花絮|片段|试看|预览|解说/;
+const shortTitle = value => plainText(value).normalize('NFKC').replace(/[\s:]/g, '').toLowerCase();
+
+function matchesShortCatalog(group, item, source) {
+  if (item?.source !== source || !validVideoId(source, item.id) || !/短剧|漫剧|AI剧/i.test(item.category)) return false;
+  if (shortTitle(item.title) !== shortTitle(group.title) || clipLabel.test(item.remarks)) return false;
+  const year = premiereYear(group.year);
+  const candidateYear = premiereYear(item.year);
+  return !year || !candidateYear || year === candidateYear;
+}
+
+async function findShortPlayback(request, group, source, signal) {
+  const result = await request(source, { query: group.title, signal });
+  if (signal.aborted) return null;
+  if (!Array.isArray(result?.videos)) throw new Error('来源查询结果不正确');
+  const matches = result.videos.filter(item => matchesShortCatalog(group, item, source));
+  if (matches.length !== 1) return null;
+  const { id } = matches[0];
+  const detail = await request(source, { id, signal });
+  const item = detail?.videos?.find(candidate => candidate?.id === id && matchesShortCatalog(group, candidate, source));
+  return item?.lines?.length && item.lines.every(line => line.episodes.length
+    && line.episodes.every(episode => !clipLabel.test(episode.name) && (episode.url || episode.ref))) ? item : null;
+}
 
 export function screenPresentation(width, height, mode = 'auto') {
   const valid = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0;
@@ -269,29 +293,47 @@ export function createVariantDiscovery({ request, onChange = () => {}, sources =
   async function open(group) {
     if (!group || !Array.isArray(group.variants) || !plainText(group.title)) throw new Error('影片来源信息不正确');
     stop(); const current = version; const activeController = new AbortController(); controller = activeController;
-    const reviewed = group.source === 'hongguo' ? hongguoPlaybackMatches.get(group.id) : null;
+    const shortCatalog = group.source === 'hongguo';
+    const reviewed = shortCatalog ? hongguoPlaybackMatches.get(group.id) : null;
     let missing;
-    if (group.source === 'hongguo') {
+    if (shortCatalog) {
       const known = reviewed?.title === group.title && sources.some(source => source.id === reviewed.id);
-      missing = known ? [reviewed] : [];
+      const priority = id => shortSourcePriority.includes(id) ? shortSourcePriority.indexOf(id) : shortSourcePriority.length;
+      const candidates = sources.filter(source => source.api && source.search !== false && (!known || source.id !== reviewed.id)
+        && [46, 52].some(type => supportsSource(source, { view: 'browse', type })));
+      candidates.sort((a, b) => priority(a.id) - priority(b.id));
+      missing = known ? [reviewed, ...candidates] : candidates;
     } else {
       missing = sources.filter(source => source.search !== false && !group.variants.some(variant => variant.source === source.id));
     }
     Object.assign(state, { group, loading: Boolean(missing.length), completed: 0, total: missing.length, failed: [] }); onChange();
     let next = 0;
+    let foundShortPlayback = false;
     async function worker() {
-      while (current === version && !activeController.signal.aborted && next < missing.length) {
+      while (current === version && !activeController.signal.aborted && !foundShortPlayback && next < missing.length) {
         const source = missing[next++];
         try {
-          const lookup = source === reviewed ? { id: reviewed.videoId } : { query: group.title };
-          const result = await request(source.id, { ...lookup, signal: activeController.signal });
-          if (current !== version) return;
-          if (!Array.isArray(result?.videos)) throw new Error('来源查询结果不正确');
           if (source === reviewed) {
+            const result = await request(source.id, { id: reviewed.videoId, signal: activeController.signal });
+            if (current !== version) return;
+            if (!Array.isArray(result?.videos)) throw new Error('来源查询结果不正确');
             const match = result.videos.find(item => item?.source === reviewed.id && item.id === reviewed.videoId
               && item.title === reviewed.title && playbackSummary(item).kind === reviewed.kind);
-            if (match && !group.variants.some(item => item.uid === match.uid)) group.variants.push(match);
+            if (match) {
+              foundShortPlayback = true;
+              if (!group.variants.some(item => item.uid === match.uid)) group.variants.unshift(match);
+            }
+          } else if (shortCatalog) {
+            const match = await findShortPlayback(request, group, source.id, activeController.signal);
+            if (current !== version) return;
+            if (match) {
+              foundShortPlayback = true;
+              if (!group.variants.some(item => item.uid === match.uid)) group.variants.push(match);
+            }
           } else {
+            const result = await request(source.id, { query: group.title, signal: activeController.signal });
+            if (current !== version) return;
+            if (!Array.isArray(result?.videos)) throw new Error('来源查询结果不正确');
             const matches = result.videos.filter(item => item && videoKey(item) === videoKey(group));
             if (matches.length) group.variants = groupVideos([...group.variants, ...matches])[0].variants;
           }
@@ -299,7 +341,7 @@ export function createVariantDiscovery({ request, onChange = () => {}, sources =
           if (current !== version) return;
           state.failed.push(source.id);
         }
-        state.completed++; state.loading = state.completed < state.total; onChange();
+        state.completed++; state.loading = !foundShortPlayback && state.completed < state.total; onChange();
       }
     }
     await Promise.all(Array.from({ length: Math.min(concurrency, missing.length) }, worker));

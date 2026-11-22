@@ -483,7 +483,7 @@ function renderSources() {
     const marker = item.querySelector('.source-health-marker'); marker.textContent = notice.label;
     marker.classList.toggle('content-marker', notice.label !== '推广情况未核验'); marker.title = notice.text;
     const body = item.querySelector('.source-health-detail');
-    const capability = source.id === 'hongguo' ? '分类与详情 · 详情页列出已核实的站内播放来源' : source.search === false ? '分类浏览与播放 · ' + sourceSearchNotice(source) : source.browseTypes?.length === 0 ? '搜索与播放 · 聚合结果按上游去重' : '搜索、支持的分类与播放';
+    const capability = source.id === 'hongguo' ? '分类与详情 · 自动查找站内同剧线路' : source.search === false ? '分类浏览与播放 · ' + sourceSearchNotice(source) : source.browseTypes?.length === 0 ? '搜索与播放 · 聚合结果按上游去重' : '搜索、支持的分类与播放';
     body.replaceChildren(el('small', '', capability), el('small', '', status));
     for (const [operation, label] of [['search', '搜索'], ['browse', '分类']]) {
       const value = sourceHealth.profile(source.id, operation);
@@ -844,7 +844,7 @@ function renderDetailPlayback(item) {
   const episodes = playable?.lines?.[0]?.episodes || [];
   const summary = playbackSummary(playable);
   let unavailable = '这条来源暂无可直接播放的剧集，请试试其他来源。';
-  if (item.source === 'hongguo') unavailable = state.discovering ? '正在核对同剧正片…' : '本站暂无已核实的正片线路。';
+  if (item.source === 'hongguo') unavailable = state.discovering ? '正在从现有片源匹配同剧正片…' : '现有片源暂无匹配的正片线路。';
   $('detail-status').textContent = state.detailLoading ? '正在获取影片信息…' : episodes.length ? summary.label + ' · ' + sourceName(playable.source) : unavailable;
   $('detail-entry-note').textContent = summary.note; $('detail-entry-note').hidden = !summary.note;
   $('detail-episodes').replaceChildren(...episodes.slice(0, 12).map((episode, index) => button(summary.names[index], '', () => navigate(filmRoute('watch', playable, index)))));
@@ -1459,7 +1459,7 @@ function renderVariantDiscovery() {
   const currentOrigin = group.variants.findIndex(item => item.origin === state.current.origin);
   if (currentOrigin >= 0 && !group.variants.some(item => item.uid === state.current.uid)) group.variants[currentOrigin] = state.current;
   if (state.current.source === 'hongguo') {
-    $('variant-status').textContent = failed.length ? '同剧线路查询失败，可刷新详情重试。' : '';
+    $('variant-status').textContent = !loading && failed.length && !detailPlayback(state.current) ? '部分片源查询失败，可刷新详情重试。' : '';
     renderVariants();
     if (state.route.view === 'detail') renderDetailPlayback(state.current);
     return;
