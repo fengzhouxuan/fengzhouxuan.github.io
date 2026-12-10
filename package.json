@@ -18,7 +18,7 @@
   "dependencies": {
     "@reimujs/hexo-renderer-markdown-it-plus": "^1.2.3",
     "7z-wasm": "1.2.0",
-    "fflate": "0.8.3",
+    "fflate": "0.8.4",
     "hexo": "^8.1.2",
     "hexo-filter-mermaid-diagrams": "^1.0.5",
     "hexo-generator-archive": "^2.0.0",
